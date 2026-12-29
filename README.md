@@ -160,7 +160,7 @@ examples/
   demo.sml     build/write/dump/parse a tiny file
 test/
   harness.sml  shared assertion harness
-  test.sml     VLQ vectors + round-trip suite (111 checks)
+  test.sml     VLQ vectors + round-trip suite (141 checks)
   entry.sml / main.sml
 tools/polybuild  Poly/ML build wrapper
 ```
