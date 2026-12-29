@@ -159,14 +159,14 @@ examples/
   demo.sml     build/write/dump/parse a tiny file
 test/
   harness.sml  shared assertion harness
-  test.sml     VLQ vectors + round-trip suite (60 checks)
+  test.sml     VLQ vectors + round-trip suite (111 checks)
   entry.sml / main.sml
 tools/polybuild  Poly/ML build wrapper
 ```
 
 ## Tests
 
-60 deterministic checks: the canonical SMF VLQ encode vectors byte-for-byte
+111 deterministic checks: the canonical SMF VLQ encode vectors byte-for-byte
 (`0x80 -> 81 00`, `0x0FFFFFFF -> FF FF FF 7F`, …), VLQ decode and round-trip
 (value and consumed-index) over many magnitudes plus truncation handling; a
 tiny format-0 file built, written, and parsed back for a structural
