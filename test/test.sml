@@ -194,6 +194,128 @@ struct
                                         , (0, MI.Meta MI.EndOfTrack) ]] }
                   in MI.parse (MI.write s) = s end)
 
+      (* ---------------- malformed input ---------------- *)
+      fun raisesMalformed name f =
+        check name ((ignore (f ()); false) handle MI.Malformed _ => true | _ => false)
+      fun raw ns = String.implode (List.map Char.chr ns)
+      fun header n = "MThd" ^ raw [0, 0, 0, 6, 0, 1, 0, n, 0, 96]
+      fun chunk ns = "MTrk" ^ raw [0, 0, 0, List.length ns] ^ raw ns
+      val eot = [0, 0xFF, 0x2F, 0]
+      fun badTrack name ns =
+        raisesMalformed name (fn () => MI.parse (header 1 ^ chunk ns))
+
+      val () = section "truncated events raise Malformed"
+      val () = badTrack "no status byte" [0]
+      val () = badTrack "one data byte of two" [0, 0x90, 0x3C]
+      val () = badTrack "no program number" [0, 0xC0]
+      val () = badTrack "sysex shorter than its length" [0, 0xF0, 5, 1]
+      val () = badTrack "no meta type" [0, 0xFF]
+      val () = badTrack "no meta length" [0, 0xFF, 1]
+      val () = badTrack "meta shorter than its length" [0, 0xFF, 1, 3, 65, 65]
+      val () = raisesMalformed "event does not read into the next chunk"
+                 (fn () => MI.parse (header 2 ^ chunk [0, 0x90] ^ chunk eot))
+      val () = raisesMalformed "delta-time does not read into the next chunk"
+                 (fn () => MI.parse (header 2 ^ chunk [0x81] ^ chunk eot))
+      val () = badTrack "status byte in a data position"
+                 ([0, 0x90, 0xFF, 0x2F, 0] @ eot)
+      val () = badTrack "second data byte 0x80" ([0, 0x90, 60, 0x80] @ eot)
+
+      val () = badTrack "meta type 0x80" ([0, 0xFF, 0x80, 0] @ eot)
+      val () = badTrack "meta type 0xFF" ([0, 0xFF, 0xFF, 0] @ eot)
+      val () = check "meta type 0x7F is rewritten unchanged"
+                 (let val s = header 1 ^ chunk ([0, 0xFF, 0x7F, 0] @ eot)
+                  in MI.write (MI.parse s) = s end)
+
+      val () = section "lengths and header"
+      val () = check "readVLQ: fifth byte -> NONE"
+                 (MI.readVLQ (raw [255, 255, 255, 255, 127]) 0 = NONE
+                  handle Overflow => false)
+      val () = check "readVLQ: 80 80 80 80 00 -> NONE"
+                 (MI.readVLQ (raw [128, 128, 128, 128, 0]) 0 = NONE)
+      fun withHeaderLen b =
+        "MThd" ^ raw (b @ [0, 1, 0, 1, 0, 96]) ^ chunk eot
+      fun withTrackLen b = header 1 ^ "MTrk" ^ raw b ^ raw eot
+      val () = raisesMalformed "header length 80 00 00 06"
+                 (fn () => MI.parse (withHeaderLen [0x80, 0, 0, 6]))
+      val () = raisesMalformed "header length 7F FF FF FF"
+                 (fn () => MI.parse (withHeaderLen [0x7F, 255, 255, 255]))
+      val () = raisesMalformed "header length 5"
+                 (fn () => MI.parse (withHeaderLen [0, 0, 0, 5]))
+      val () = check "header length 6"
+                 (MI.ntracks (MI.parse (withHeaderLen [0, 0, 0, 6])) = 1)
+      val () = check "header length 8 skips two bytes"
+                 (MI.ntracks (MI.parse ("MThd" ^ raw [0, 0, 0, 8, 0, 1, 0, 1, 0, 96, 9, 9]
+                                        ^ chunk eot)) = 1)
+      val () = raisesMalformed "track length 80 00 00 04"
+                 (fn () => MI.parse (withTrackLen [0x80, 0, 0, 4]))
+      val () = raisesMalformed "track length 7F FF FF FF"
+                 (fn () => MI.parse (withTrackLen [0x7F, 255, 255, 255]))
+      val () = raisesMalformed "track length one past the end"
+                 (fn () => MI.parse (withTrackLen [0, 0, 0, 5]))
+      val () = check "track length exact"
+                 (MI.ntracks (MI.parse (withTrackLen [0, 0, 0, 4])) = 1)
+      val () = raisesMalformed "two tracks declared, none present"
+                 (fn () => MI.parse (header 2))
+      val () = raisesMalformed "two tracks declared, one present"
+                 (fn () => MI.parse (header 2 ^ chunk eot))
+      val () = check "no tracks declared" (MI.ntracks (MI.parse (header 0)) = 0)
+
+      val () = section "time signature denominator"
+      fun timeSig e = header 1 ^ chunk ([0, 0xFF, 0x58, 4, 4, e, 0x18, 8] @ eot)
+      val () = check "exponent 30 -> 2^30"
+                 (case #tracks (MI.parse (timeSig 30)) of
+                      [(_, MI.Meta (MI.TimeSignature { den, ... })) :: _] =>
+                        den = 1073741824
+                    | _ => false)
+      val () = check "exponent 31 is kept raw"
+                 ((case #tracks (MI.parse (timeSig 31)) of
+                       [(_, MI.Meta (MI.UnknownMeta (0x58, _))) :: _] => true
+                     | _ => false)
+                  handle Overflow => false)
+      val () = check "exponent 31 is rewritten unchanged"
+                 (MI.write (MI.parse (timeSig 31)) = timeSig 31
+                  handle Overflow => false)
+
+      (* ---------------- write range checks ---------------- *)
+      val () = section "write rejects what the file cannot store"
+      fun put ev = MI.write { format = 0, division = 96, tracks = [[(0, ev)]] }
+      fun badEvent (name, ev) = raisesMalformed name (fn () => put ev)
+      fun ts (num, den) =
+        MI.Meta (MI.TimeSignature { num = num, den = den, clocks = 24, notes32 = 8 })
+      val () = List.app badEvent
+        [ ("channel 16", MI.NoteOff { chan = 16, note = 60, vel = 0 })
+        , ("channel -1", MI.NoteOn { chan = ~1, note = 60, vel = 0 })
+        , ("note 128", MI.NoteOn { chan = 0, note = 128, vel = 0 })
+        , ("velocity 128", MI.NoteOn { chan = 0, note = 0, vel = 128 })
+        , ("pressure 128", MI.KeyPressure { chan = 0, note = 0, pressure = 128 })
+        , ("controller 128", MI.ControlChange { chan = 0, ctrl = 128, value = 0 })
+        , ("program -1", MI.ProgramChange { chan = 0, program = ~1 })
+        , ("channel pressure 128", MI.ChannelPressure { chan = 0, pressure = 128 })
+        , ("pitch bend 16384", MI.PitchBend { chan = 0, value = 16384 })
+        , ("tempo 2^24", MI.Meta (MI.SetTempo 16777216))
+        , ("sequence number 65536", MI.Meta (MI.SequenceNumber 65536))
+        , ("denominator 6", ts (6, 6))
+        , ("denominator 0", ts (4, 0))
+        , ("numerator 256", ts (256, 4))
+        , ("key signature 128", MI.Meta (MI.KeySignature { sf = 128, minor = false }))
+        , ("meta type 128", MI.Meta (MI.UnknownMeta (128, ""))) ]
+      val () = raisesMalformed "format 65536"
+                 (fn () => MI.write { format = 65536, division = 96, tracks = [] })
+      val () = raisesMalformed "division 65536"
+                 (fn () => MI.write { format = 0, division = 65536, tracks = [] })
+      val () = raisesMalformed "writeVLQ 0x10000000"
+                 (fn () => MI.writeVLQ 0x10000000)
+      val () = check "largest values round-trip"
+                 (let
+                    val s = { format = 65535, division = ~32768,
+                              tracks = [[ (0x0FFFFFFF, MI.NoteOn { chan = 15, note = 127, vel = 127 })
+                                        , (0, MI.PitchBend { chan = 15, value = 16383 })
+                                        , (0, MI.Meta (MI.SetTempo 16777215))
+                                        , (0, ts (255, 1))
+                                        , (0, MI.Meta (MI.UnknownMeta (0x7E, "x")))
+                                        , (0, MI.Meta MI.EndOfTrack) ]] }
+                  in MI.parse (MI.write s) = s end)
+
       val () = section "toHex"
       val () = checkString "toHex MThd-ish"
                  ("4D 54 68 64", MI.toHex "MThd")
