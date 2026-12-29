@@ -50,8 +50,8 @@ sig
     | KeySignature of { sf : int, minor : bool }   (* sf: -7..+7 *)
     | SequencerSpecific of string
     | UnknownMeta of int * string     (* type byte, raw payload; also a known
-                                         fixed-length type whose payload has
-                                         another length *)
+                                         fixed-length type whose payload is too
+                                         short; surplus bytes are ignored *)
 
   (* ---- channel-voice / system events ---- *)
   datatype event =

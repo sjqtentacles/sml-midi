@@ -167,7 +167,7 @@ tools/polybuild  Poly/ML build wrapper
 
 ## Tests
 
-146 deterministic checks: the canonical SMF VLQ encode vectors byte-for-byte
+141 deterministic checks: the canonical SMF VLQ encode vectors byte-for-byte
 (`0x80 -> 81 00`, `0x0FFFFFFF -> FF FF FF 7F`, …), VLQ decode and round-trip
 (value and consumed-index) over many magnitudes plus truncation handling; a
 tiny format-0 file built, written, and parsed back for a structural

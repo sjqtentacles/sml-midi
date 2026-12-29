@@ -202,12 +202,13 @@ struct
     end
 
   (* ---------------- meta decode ---------------- *)
-  (* A fixed-length meta with any other length stays raw, so that writing it
-     back gives the same bytes. That includes the empty sequence number. *)
+  (* A fixed-length meta that is too short stays raw, so that writing it back
+     gives the same bytes. That includes the empty sequence number. In one that
+     is too long the surplus is ignored, as SMF 1.0 asks. *)
   fun decMeta (t, data) =
     let
       val n = String.size data
-      fun fixed (len, f) = if n = len then f () else UnknownMeta (t, data)
+      fun fixed (len, f) = if n >= len then f () else UnknownMeta (t, data)
     in
       case t of
           0x00 => fixed (2, fn () => SequenceNumber (rdU16 (data, 0)))
@@ -224,7 +225,7 @@ struct
         | 0x54 => SMPTEOffset data
         | 0x58 =>
             (* a denominator over 2^30 does not fit every int; keep it raw *)
-            if n = 4 andalso ordAt (data, 1) <= 30 then
+            if n >= 4 andalso ordAt (data, 1) <= 30 then
               TimeSignature { num = ordAt (data, 0), den = pow2 (ordAt (data, 1)),
                               clocks = ordAt (data, 2), notes32 = ordAt (data, 3) }
             else UnknownMeta (t, data)
