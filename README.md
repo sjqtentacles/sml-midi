@@ -45,7 +45,8 @@ structure Midi : sig
     | ProgramChange of { chan : int, program : int }
     | ChannelPressure of { chan : int, pressure : int }
     | PitchBend of { chan : int, value : int }    (* 0..16383, center 8192 *)
-    | SysEx of string
+    | SysEx of string                              (* status F0 *)
+    | SysExEscape of string                        (* status F7: continuation or escape *)
     | Meta of meta
 
   type track = (int * event) list                (* (delta ticks, event) *)
@@ -159,20 +160,20 @@ examples/
   demo.sml     build/write/dump/parse a tiny file
 test/
   harness.sml  shared assertion harness
-  test.sml     VLQ vectors + round-trip suite (111 checks)
+  test.sml     VLQ vectors + round-trip suite (141 checks)
   entry.sml / main.sml
 tools/polybuild  Poly/ML build wrapper
 ```
 
 ## Tests
 
-111 deterministic checks: the canonical SMF VLQ encode vectors byte-for-byte
+141 deterministic checks: the canonical SMF VLQ encode vectors byte-for-byte
 (`0x80 -> 81 00`, `0x0FFFFFFF -> FF FF FF 7F`, …), VLQ decode and round-trip
 (value and consumed-index) over many magnitudes plus truncation handling; a
 tiny format-0 file built, written, and parsed back for a structural
 round-trip (with `MThd`/`MTrk` byte assertions); a format-1 multi-track
 round-trip; running-status expansion on parse; and per-event round-trips for
-pitch bend, channel pressure, program change, sysex, key signature, and text
+pitch bend, channel pressure, program change, sysex (F0 and F7), key signature, and text
 meta events. Run `make all-tests` to verify identical output under both
 compilers.
 

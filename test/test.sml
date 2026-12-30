@@ -226,6 +226,46 @@ struct
                  (let val s = header 1 ^ chunk ([0, 0xFF, 0x7F, 0] @ eot)
                   in MI.write (MI.parse s) = s end)
 
+      val () = section "F7 events and short metas survive a rewrite"
+      fun firstEvent ns =
+        case #tracks (MI.parse (header 1 ^ chunk (ns @ eot))) of
+            [(_, ev) :: _] => SOME ev
+          | _ => NONE
+      fun reads (name, ns, ev) =
+        ( check (name ^ " parses") (firstEvent ns = SOME ev)
+        ; check (name ^ " is rewritten unchanged")
+            (let val s = header 1 ^ chunk (ns @ eot) in MI.write (MI.parse s) = s end) )
+      fun unknown (t, ns) = MI.Meta (MI.UnknownMeta (t, raw ns))
+      val () = List.app reads
+        [ ("F7 escape", [0, 0xF7, 1, 0xFA], MI.SysExEscape (raw [0xFA]))
+        , ("empty F7 escape", [0, 0xF7, 0], MI.SysExEscape "")
+        , ("F0 sysex", [0, 0xF0, 2, 0x7E, 0xF7], MI.SysEx (raw [0x7E, 0xF7]))
+        , ("tempo of 2 bytes", [0, 0xFF, 0x51, 2, 7, 0xA1], unknown (0x51, [7, 0xA1]))
+        , ("tempo of 3 bytes", [0, 0xFF, 0x51, 3, 7, 0xA1, 0x20], MI.Meta (MI.SetTempo 500000))
+        , ("empty sequence number", [0, 0xFF, 0, 0], unknown (0, []))
+        , ("sequence number of 1 byte", [0, 0xFF, 0, 1, 9], unknown (0, [9]))
+        , ("sequence number of 2 bytes", [0, 0xFF, 0, 2, 1, 2], MI.Meta (MI.SequenceNumber 258))
+        , ("empty channel prefix", [0, 0xFF, 0x20, 0], unknown (0x20, []))
+        , ("channel prefix of 1 byte", [0, 0xFF, 0x20, 1, 5], MI.Meta (MI.ChannelPrefix 5))
+        , ("time signature of 3 bytes", [0, 0xFF, 0x58, 3, 4, 2, 24], unknown (0x58, [4, 2, 24]))
+        , ("key signature of 1 byte", [0, 0xFF, 0x59, 1, 0], unknown (0x59, [0])) ]
+      (* SMF 1.0: a known meta may be longer than expected; ignore the rest *)
+      val () = List.app (fn (name, ns, m) => check name (firstEvent ns = SOME (MI.Meta m)))
+        [ ("tempo of 4 bytes", [0, 0xFF, 0x51, 4, 7, 0xA1, 0x20, 9], MI.SetTempo 500000)
+        , ("sequence number of 3 bytes", [0, 0xFF, 0, 3, 1, 2, 3], MI.SequenceNumber 258)
+        , ("channel prefix of 2 bytes", [0, 0xFF, 0x20, 2, 1, 2], MI.ChannelPrefix 1)
+        , ("time signature of 5 bytes", [0, 0xFF, 0x58, 5, 4, 2, 24, 8, 9],
+           MI.TimeSignature { num = 4, den = 4, clocks = 24, notes32 = 8 })
+        , ("key signature of 3 bytes", [0, 0xFF, 0x59, 3, 0, 1, 1],
+           MI.KeySignature { sf = 0, minor = true }) ]
+      val () = check "a sysex split into F0 and F7 packets"
+                 (let
+                    val s = { format = 0, division = 1,
+                              tracks = [[ (0, MI.SysEx (raw [0x43, 0x12]))
+                                        , (5, MI.SysExEscape (raw [0x43, 0xF7]))
+                                        , (0, MI.Meta MI.EndOfTrack) ]] }
+                  in MI.parse (MI.write s) = s end)
+
       val () = section "lengths and header"
       val () = check "readVLQ: fifth byte -> NONE"
                  (MI.readVLQ (raw [255, 255, 255, 255, 127]) 0 = NONE
