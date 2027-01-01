@@ -360,6 +360,9 @@ struct
       val () = checkString "toHex MThd-ish"
                  ("4D 54 68 64", MI.toHex "MThd")
       val () = checkString "toHex all-zero pair" ("00 00", MI.toHex (bb 0 ^ bb 0))
+
+      (* the functions added later are tested in test_r3.sml *)
+      val () = TestsR3.runAll ()
     in
       Harness.run ()
     end
